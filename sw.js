@@ -1,4 +1,4 @@
-const CACHE = "cg-levantamiento-v5-10";
+const CACHE = "cg-levantamiento-v5-11";
 const ASSETS = [
   "./",
   "./index.html",

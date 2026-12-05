@@ -148,6 +148,13 @@ function fieldKey(id, f){
   if(k==="single") return id+"__"+f;
   return id+"__"+unit+"__"+f;
 }
+/* v5-11: photos of "dual" items (same checklist item in both purifiers) are keyed per unit.
+   LO keeps the legacy key (item id) so photos already saved stay in LO; HFO uses "<id>~hfo". */
+function photoKey(id){
+  id=resolveId(id);
+  if(kindOf(id)==="single") return id;
+  return unit==="hfo" ? id+"~hfo" : id;
+}
 function getEst(id){ return val(estKey(id),""); }
 function setEst(id, v){ setVal(estKey(id), v); }
 
@@ -546,13 +553,13 @@ function itemCard(it){
     <div class="item-actions">
       <button type="button" class="icon-btn" data-notes="${esc(resolveId(id))}">${ICO.note} Nota</button>
       <label class="icon-btn">${ICO.cam} Foto
-        <input type="file" accept="image/*" capture="environment" data-photo="${esc(resolveId(id))}" hidden>
+        <input type="file" accept="image/*" capture="environment" data-photo="${esc(photoKey(id))}" hidden>
       </label>
     </div>
     <div class="notes ${openNotes?"":"hidden"}" data-notes-box="${esc(resolveId(id))}">
       <textarea data-obs="${esc(resolveId(id))}" placeholder="Observaciones">${esc(val(fieldKey(id,"obs")))}</textarea>
     </div>
-    <div class="thumbs" data-thumbs="${esc(resolveId(id))}"></div>
+    <div class="thumbs" data-thumbs="${esc(photoKey(id))}"></div>
   </article>`;
 }
 
@@ -785,8 +792,11 @@ function openSheet(id, title, tag){
   ta.value=val(fieldKey(id,"obs"));
   ta.oninput=()=>setVal(fieldKey(id,"obs"), ta.value);
   const inp=document.getElementById("sheet-photo");
-  inp.onchange=()=>{ if(inp.files[0]) addPhoto(id, inp.files[0]).then(()=>renderThumbs(id, document.getElementById("sheet-thumbs"))); inp.value=""; };
-  renderThumbs(id, document.getElementById("sheet-thumbs"));
+  const pk=photoKey(id);
+  const thEl=document.getElementById("sheet-thumbs");
+  thEl.setAttribute("data-key", pk);
+  inp.onchange=()=>{ if(inp.files[0]) addPhoto(pk, inp.files[0]).then(()=>renderThumbs(pk, thEl)); inp.value=""; };
+  renderThumbs(pk, thEl);
   const sheetEl=document.getElementById("sheet");
   const already=sheetEl.classList.contains("on");
   sheetEl.dataset.id=id;
@@ -871,6 +881,59 @@ async function photoAllKeys(){
       q.onerror=()=>rej(q.error);
     });
   }catch(e){ return []; }
+}
+/* v5-11 one-time local migration: before this version LO and HFO photos shared one key per item.
+   Photos taken after the unit switch to HFO (14:55:53 on 2026-12-05, hora RD) move to "<id>~hfo".
+   Photo ids start with the capture time (base36), so classification survives a tombstone that
+   overwrote p.t. Blobs are never dropped; outbox entries are re-pointed to the new key. */
+const PHOTO_UNIT_CUT = 1796496953261;
+const PHOTO_MIG_FLAG = "cg-photo-unit-split-v1";
+var PHOTO_MIG = null;
+function photoTimeOf(p){
+  const m=String((p&&p.id)||"").match(/^([0-9a-z]+)-[0-9a-z]+$/);
+  if(m){ const t=parseInt(m[1],36); if(t>1.5e12 && t<4e12) return t; }
+  return (p&&p.t)||0;
+}
+async function migratePhotosByUnit(){
+  try{ if(localStorage.getItem(PHOTO_MIG_FLAG)) return 0; }catch(e){ return 0; }
+  let moved=0;
+  const keys=await photoAllKeys();
+  const remap={};
+  for(const key of keys){
+    if(typeof key!=="string" || key.indexOf("~")>=0) continue;
+    if(key.startsWith("d.")||key.startsWith("sp_")||key.startsWith("tl_")) continue;
+    const it=ITEM[key];
+    if(it && it.kind==="single") continue;
+    const arr=await photoList(key);
+    const keep=[], mv=[];
+    arr.forEach(p=>{ if(p && photoTimeOf(p)>=PHOTO_UNIT_CUT) mv.push(p); else keep.push(p); });
+    if(!mv.length) continue;
+    const nk=key+"~hfo";
+    const dst=await photoList(nk);
+    const have=new Set(dst.map(p=>p&&p.id));
+    mv.forEach(p=>{
+      remap[key+"|"+p.id]=nk;
+      if(have.has(p.id)) return;
+      const q=Object.assign({}, p);
+      if(q.data){ q.deleted=false; q.t=photoTimeOf(p); }
+      dst.push(q);
+    });
+    await photoSet(nk, dst);   // write destination first
+    await photoSet(key, keep); // then remove from the LO key
+    moved+=mv.length;
+  }
+  try{
+    const raw=localStorage.getItem(OUTBOX_KEY);
+    if(raw){
+      const o=JSON.parse(raw);
+      if(o && Array.isArray(o.photosAdd)){
+        o.photosAdd.forEach(ph=>{ const nk=remap[ph.itemId+"|"+ph.id]; if(nk) ph.itemId=nk; });
+        localStorage.setItem(OUTBOX_KEY, JSON.stringify(o));
+      }
+    }
+    localStorage.setItem(PHOTO_MIG_FLAG, String(Date.now()));
+  }catch(e){}
+  return moved;
 }
 async function addPhoto(id, file){
   const bmp=await createImageBitmap(file);
@@ -1458,6 +1521,7 @@ const CGSync = window.CGSync = {
     return res;
   },
   async sync(opts){
+    try{ if(PHOTO_MIG) await PHOTO_MIG; }catch(e){}
     const manual=!!(opts&&opts.manual);
     if(this.busy) return;
     if(!this.pin()){
@@ -1501,7 +1565,7 @@ const CGSync = window.CGSync = {
       else{
         document.querySelectorAll("[data-thumbs]").forEach(el=> renderThumbs(el.dataset.thumbs, el));
         const st=document.getElementById("sheet-thumbs");
-        if(st) renderThumbs(st.getAttribute("data-id")||"", st);
+        if(st) renderThumbs(st.getAttribute("data-key")||"", st);
       }
     }
   },
@@ -1657,11 +1721,14 @@ function maybeDemo(){
 }
 
 maybeDemo();
+PHOTO_MIG = migratePhotosByUnit().then(n=>{
+  if(n) document.querySelectorAll("[data-thumbs]").forEach(el=> renderThumbs(el.dataset.thumbs, el));
+}).catch(()=>{});
 route();
 requestPersistentStorage();
 setTimeout(()=>{
   if(!window.CGSync) return;
-  Promise.resolve(CGSync.seedOutboxFromLocal()).then(()=>{
+  Promise.resolve(PHOTO_MIG).then(()=>CGSync.seedOutboxFromLocal()).then(()=>{
     refreshChrome();
     CGSync.sync({manual:false});
   }).catch(()=>{ CGSync.sync({manual:false}); });
