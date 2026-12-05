@@ -1,4 +1,4 @@
-const CACHE = "cg-levantamiento-v5-9";
+const CACHE = "cg-levantamiento-v5-10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -13,6 +13,9 @@ const ASSETS = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
+  "./assets/brand/logo-cnergy-white.png",
+  "./assets/brand/logo-cnergy-color.png",
+  "./assets/brand/logo-cnergy-white-v.png",
   "./assets/diagrams/booster.png",
   "./assets/diagrams/bowl-parts.jpg",
   "./assets/diagrams/bowl-sectional.jpg",

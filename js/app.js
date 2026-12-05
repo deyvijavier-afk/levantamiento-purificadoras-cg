@@ -33,6 +33,8 @@ const ICO = {
   incomp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
   na: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M7 7l10 10"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M16.5 13.5A7 7 0 0 1 10 4a7 7 0 1 0 8.5 10.5 5.5 5.5 0 0 1-2-1z"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 11l8-4M8 13l8 4"/></svg>'
 };
 
@@ -63,6 +65,33 @@ function touchTs(k, t){ stateTs[k] = (t==null?Date.now():t); saveTs(); }
 function save(){ state._unit = unit; localStorage.setItem(STORE, JSON.stringify(state)); }
 function val(k, def){ const v=state[k]; return v===undefined||v===null? (def||""):v; }
 function setVal(k,v){ state[k]=v; touchTs(k); save(); if(window.CGSync) CGSync.onField(k); refreshChrome(); }
+
+const THEME_KEY = "cg-ui-theme";
+function currentTheme(){ try{ return localStorage.getItem(THEME_KEY)==="light"?"light":"dark"; }catch(e){ return "dark"; } }
+function applyTheme(t){
+  const theme = t==="light"?"light":"dark";
+  document.documentElement.setAttribute("data-theme", theme);
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute("content", theme==="light"?"#F4F1EC":"#12151A");
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+  refreshThemeButton();
+}
+function toggleTheme(){ applyTheme(currentTheme()==="light"?"dark":"light"); }
+function refreshThemeButton(){
+  const b=document.getElementById("btn-theme");
+  if(!b) return;
+  const light=currentTheme()==="light";
+  b.innerHTML = light ? ICO.moon : ICO.sun;
+  b.setAttribute("aria-label", light?"Cambiar a tema oscuro":"Cambiar a tema claro");
+  b.setAttribute("title", light?"Tema oscuro":"Tema claro");
+}
+function brandLogoHTML(extraClass){
+  return `<span class="brand${extraClass?(" "+extraClass):""}">
+    <img class="brand-img brand-dark" src="assets/brand/logo-cnergy-white.png" alt="C-NERGY CONSULTANT, SRL" width="220" height="53">
+    <img class="brand-img brand-light" src="assets/brand/logo-cnergy-color.png" alt="C-NERGY CONSULTANT, SRL" width="220" height="53">
+  </span>`;
+}
+applyTheme(currentTheme());
 
 /* ---------- index of items ---------- */
 const ITEM = {};
@@ -221,24 +250,28 @@ function ringSVG(pct, size){
       transform="rotate(-90 ${size/2} ${size/2})"/></svg>`;
 }
 function syncBarHTML(){
-  const st = window.CGSync ? CGSync.status() : {text:"Sin sincronizar", kind:""};
+  const st = window.CGSync ? CGSync.status() : {text:"Sin sincronizar", kind:"", banner:"", bannerKind:""};
   const busy = !!(window.CGSync && CGSync.busy);
+  const banner = st.banner ? `<div class="sync-banner ${st.bannerKind||st.kind||""}" id="sync-banner">${esc(st.banner)}</div>` : `<div class="sync-banner" id="sync-banner" hidden></div>`;
   return `<div class="syncbar">
     <button type="button" class="sync-btn${busy?" busy":""}" id="btn-sync" ${busy?"disabled":""} aria-label="Sincronizar">
       <svg class="sync-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 5v4h-4"/></svg>
       <span>Sincronizar</span>
     </button>
     <span class="sync-meta${st.kind?" "+st.kind:""}" id="sync-meta">${esc(st.text)}</span>
-  </div>`;
+  </div>${banner}`;
 }
 function topbar(opts){
   const p=progressAll();
+  const light=currentTheme()==="light";
   return `<header class="topbar">
     ${opts.back?`<button class="back" data-go="${opts.back}" aria-label="Volver">${ICO.back}</button>`:""}
+    ${brandLogoHTML()}
     <div class="titles">
       <div class="kicker">${opts.kicker||"Caribbean Glass  ·  ex Zanzibar"}</div>
       <h1>${opts.title||"Purificadoras Samgong"}</h1>
     </div>
+    <button type="button" class="theme-btn" id="btn-theme" aria-label="${light?"Cambiar a tema oscuro":"Cambiar a tema claro"}" title="${light?"Tema oscuro":"Tema claro"}">${light?ICO.moon:ICO.sun}</button>
     <div class="ring-wrap" title="Progreso">${ringSVG(p.pct,44)}<div class="rp">${p.pct}%</div></div>
   </header>`+syncBarHTML();
 }
@@ -262,6 +295,11 @@ function refreshChrome(){
   const st = window.CGSync ? CGSync.status() : null;
   const sm=document.getElementById("sync-meta");
   if(sm && st){ sm.textContent=st.text; sm.className="sync-meta"+(st.kind?(" "+st.kind):""); }
+  const ban=document.getElementById("sync-banner");
+  if(ban && st){
+    if(st.banner){ ban.hidden=false; ban.textContent=st.banner; ban.className="sync-banner "+(st.bannerKind||st.kind||""); }
+    else { ban.hidden=true; ban.textContent=""; }
+  }
   const btn=document.getElementById("btn-sync");
   if(btn && window.CGSync){
     const busy=!!CGSync.busy;
@@ -285,6 +323,7 @@ function renderHome(){
     unitBar(true)+
     `<div class="main"><div class="pad">
       <section class="hero">
+        <div class="hero-brand">${brandLogoHTML()}</div>
         <div class="hero-stats">
           <div class="hero-ring">${ringSVG(p.pct,88)}<div class="rp"><b>${p.pct}%</b><span>${p.a}/${p.t}</span></div></div>
           <div class="stat-rows">
@@ -526,7 +565,7 @@ function drawingHTML(dwg, onlyPend, pageIdx){
   const tot=ids.length;
   const done=ids.filter(id=>isAnswered(id)).length;
   return `<div class="legend">
-      <span><i></i>Sin anotar</span><span><i class="ok"></i>OK</span>
+      <span><i class="tap"></i>Clickeable / sin anotar</span><span><i class="ok"></i>OK</span>
       <span><i class="falta"></i>Falta</span><span><i class="danado"></i>Dañado</span>
       <span><i class="incomp"></i>Incompleto</span><span><i class="na"></i>N/A</span>
     </div>
@@ -823,6 +862,16 @@ async function photoSet(id, arr){
     q.onsuccess=()=>res(); q.onerror=()=>rej(q.error);
   });
 }
+async function photoAllKeys(){
+  try{
+    const db=await idb();
+    return await new Promise((res,rej)=>{
+      const q=db.transaction(PHOTO_STORE).objectStore(PHOTO_STORE).getAllKeys();
+      q.onsuccess=()=>res(q.result||[]);
+      q.onerror=()=>rej(q.error);
+    });
+  }catch(e){ return []; }
+}
 async function addPhoto(id, file){
   const bmp=await createImageBitmap(file);
   const max=800; let w=bmp.width,h=bmp.height;
@@ -1037,6 +1086,8 @@ function route(){
 }
 
 document.addEventListener("click", ev=>{
+  const themeBtn=ev.target.closest("#btn-theme");
+  if(themeBtn){ ev.preventDefault(); toggleTheme(); return; }
   const syncBtn=ev.target.closest("#btn-sync");
   if(syncBtn){ ev.preventDefault(); if(window.CGSync) CGSync.sync({manual:true}); return; }
   const pinCancel=ev.target.closest("[data-pin-cancel]");
@@ -1242,13 +1293,58 @@ const CGSync = window.CGSync = {
   outbox(){ return loadJSON(OUTBOX_KEY, {fields:{}, photosAdd:[], photosDel:[]}); },
   saveOutbox(o){ localStorage.setItem(OUTBOX_KEY, JSON.stringify(o)); },
   saveMeta(){ localStorage.setItem(SYNC_META_KEY, JSON.stringify(this._meta)); },
+  hasLocalData(){
+    return Object.keys(state).some(k=>{
+      if(k==="_demo" || k==="_unit") return false;
+      const v=state[k];
+      if(v==="" || v==null) return false;
+      if(k.endsWith("__est") && v==="N/A"){
+        const it=ITEM[k.slice(0,-5)];
+        if(it && it.naDefault) return false;
+      }
+      return true;
+    });
+  },
+  pending(){
+    const o=this.outbox();
+    return Object.keys(o.fields||{}).length + (o.photosAdd||[]).length + (o.photosDel||[]).length;
+  },
+  pendingLabel(n){
+    if(!n) return "";
+    return n===1 ? "1 pendiente por subir" : (n+" pendientes por subir");
+  },
   status(){
-    if(this.busy) return {text:"Sincronizando…", kind:""};
-    if(!navigator.onLine) return {text: this._fmt(this._meta.at, "Sin conexión"), kind:"err"};
-    if(this._meta.err) return {text: this._fmt(this._meta.at, this._meta.err), kind:"err"};
-    if(this._meta.at) return {text: this._fmt(this._meta.at, null), kind:"ok"};
-    if(!this.pin()) return {text:"Toca Sincronizar e introduce el PIN", kind:""};
-    return {text:"Sin sincronizar", kind:""};
+    const p=this.pending();
+    const when = this._meta.at ? new Date(this._meta.at).toLocaleString("es-DO",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}) : "";
+    if(this.busy) return {text:"Sincronizando…", kind:"", banner:"", bannerKind:""};
+    if(!this.pin()){
+      if(this.hasLocalData()){
+        return {text:"Hay anotaciones solo en este teléfono", kind:"warn",
+          banner:"Toca Sincronizar e introduce el PIN para guardarlas en el servidor. Así no se pierden si se desinstala la app o se daña el teléfono.",
+          bannerKind:"warn"};
+      }
+      return {text:"Toca Sincronizar e introduce el PIN", kind:"",
+        banner:"Si ya llenaste el levantamiento en otro equipo, sincroniza con el PIN para traerlo aquí.",
+        bannerKind:""};
+    }
+    if(!navigator.onLine){
+      return {text: p ? (this.pendingLabel(p)+" · Sin conexión") : (this._fmt(this._meta.at, "Sin conexión")),
+        kind:"err",
+        banner: p ? "Sin conexión. Las anotaciones están guardadas en este teléfono y se subirán al volver la señal." : "",
+        bannerKind:"err"};
+    }
+    if(this._meta.err){
+      return {text: this._fmt(this._meta.at, this._meta.err), kind:"err",
+        banner: p ? (this.pendingLabel(p)+". Se reintentará solo.") : "",
+        bannerKind:"err"};
+    }
+    if(p){
+      return {text: this.pendingLabel(p), kind:"warn",
+        banner: this.pendingLabel(p)+" al servidor. Se reintenta solo al haber conexión.",
+        bannerKind:"warn"};
+    }
+    if(this._meta.at) return {text:"Todo sincronizado · "+when, kind:"ok", banner:"", bannerKind:"ok"};
+    return {text:"Sin sincronizar", kind:"", banner:"", bannerKind:""};
   },
   _fmt(at, err){
     if(!at && !err) return err||"Sin sincronizar";
@@ -1256,6 +1352,36 @@ const CGSync = window.CGSync = {
     if(err && when) return err+" · "+when;
     if(err) return err;
     return "Última: "+when;
+  },
+  async seedOutboxFromLocal(){
+    const o=this.outbox();
+    if(!o.fields) o.fields={};
+    if(!o.photosAdd) o.photosAdd=[];
+    if(!o.photosDel) o.photosDel=[];
+    Object.keys(state).forEach(k=>{
+      if(k==="_demo") return;
+      if(o.fields[k]) return;
+      o.fields[k]={v:state[k], t:stateTs[k]||Date.now(), d:this.device};
+    });
+    if(unit && !o.fields._unit){
+      o.fields._unit={v:unit, t:stateTs._unit||Date.now(), d:this.device};
+    }
+    try{
+      const keys=await photoAllKeys();
+      const have=new Set((o.photosAdd||[]).map(ph=>ph.itemId+"|"+ph.id));
+      for(const itemId of keys){
+        const arr=await photoList(itemId);
+        for(const ph of arr){
+          if(!ph || !ph.data || ph.deleted) continue;
+          const k=itemId+"|"+ph.id;
+          if(have.has(k)) continue;
+          o.photosAdd.push({itemId, id:ph.id, t:ph.t||Date.now()});
+          have.add(k);
+        }
+      }
+    }catch(e){}
+    this.saveOutbox(o);
+    return this.pending();
   },
   onField(k){
     if(!k) return;
@@ -1290,8 +1416,9 @@ const CGSync = window.CGSync = {
     d.className="sync-dlg";
     d.hidden=true;
     d.innerHTML=`<form class="panel" id="sync-pin-form" autocomplete="off">
+      <div class="pin-brand">${brandLogoHTML()}</div>
       <h2>PIN de sincronización</h2>
-      <p>El mismo PIN en todos los dispositivos de este levantamiento.</p>
+      <p>El mismo PIN en todos los dispositivos de este levantamiento. Así las anotaciones y fotos quedan en el servidor y no se pierden si se desinstala la app.</p>
       <input type="password" name="pin" id="sync-pin-input" required minlength="4" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div class="actions">
         <button type="button" class="cancel" data-pin-cancel>Cancelar</button>
@@ -1308,6 +1435,7 @@ const CGSync = window.CGSync = {
       this.setPin(v);
       inp.value="";
       d.hidden=true;
+      requestPersistentStorage();
       this.sync({manual:true});
     });
   },
@@ -1463,9 +1591,31 @@ const CGSync = window.CGSync = {
     if(toPush.length){
       await this.api("/push", {method:"POST", body:JSON.stringify({fields:toPush, device:this.device})});
     }
+    try{
+      const remotePhotos=(remote&&remote.photos)||{};
+      const keys=await photoAllKeys();
+      const have=new Set((o.photosAdd||[]).map(ph=>ph.itemId+"|"+ph.id));
+      for(const itemId of keys){
+        const arr=await photoList(itemId);
+        const rem=remotePhotos[itemId]||[];
+        for(const ph of arr){
+          if(!ph || !ph.data || ph.deleted) continue;
+          const k=itemId+"|"+ph.id;
+          if(have.has(k)) continue;
+          const meta=rem.find(m=>m.id===ph.id);
+          if(meta && !meta.deleted) continue;
+          o.photosAdd=o.photosAdd||[];
+          o.photosAdd.push({itemId, id:ph.id, t:ph.t||Date.now()});
+          have.add(k);
+        }
+      }
+    }catch(e){}
     const stillAdd=[];
+    const remotePhotos=(remote&&remote.photos)||{};
     for(const ph of (o.photosAdd||[])){
       try{
+        const rem=(remotePhotos[ph.itemId]||[]).find(m=>m.id===ph.id);
+        if(rem && !rem.deleted && (rem.t||0)>=(ph.t||0)) continue;
         const arr=await photoList(ph.itemId);
         const rec=arr.find(p=>p.id===ph.id && p.data && !p.deleted);
         if(!rec){ stillAdd.push(ph); continue; }
@@ -1483,9 +1633,18 @@ const CGSync = window.CGSync = {
   }
 };
 
+function requestPersistentStorage(){
+  try{
+    if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+  }catch(e){}
+}
 window.addEventListener("focus", ()=>{ CGSync.sync({manual:false}); });
 document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") CGSync.sync({manual:false}); });
 window.addEventListener("online", ()=>{ CGSync.sync({manual:false}); });
+setInterval(()=>{
+  if(!window.CGSync || CGSync.busy) return;
+  if(CGSync.pending()>0 || (CGSync.pin() && !CGSync._meta.at)) CGSync.sync({manual:false});
+}, 30000);
 
 /* demo seed for QA screenshots */
 function maybeDemo(){
@@ -1499,7 +1658,14 @@ function maybeDemo(){
 
 maybeDemo();
 route();
-setTimeout(()=>{ if(window.CGSync && CGSync.pin()) CGSync.sync({manual:false}); }, 400);
+requestPersistentStorage();
+setTimeout(()=>{
+  if(!window.CGSync) return;
+  Promise.resolve(CGSync.seedOutboxFromLocal()).then(()=>{
+    refreshChrome();
+    CGSync.sync({manual:false});
+  }).catch(()=>{ CGSync.sync({manual:false}); });
+}, 400);
 (function(){
   const r=parseHash();
   const sh=r.q.get("sheet");

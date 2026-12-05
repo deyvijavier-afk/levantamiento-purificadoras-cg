@@ -852,13 +852,13 @@ window.CGDRAW = (function(){
     if(hiddenFor(h, unit)) return "";
     const id=resolveHot(h, unit);
     const x=(h.x*100).toFixed(2), y=(h.y*100).toFixed(2);
-    const isRect = h.kind==="rect";
-    const cls = "hot-btn"+(isRect?" rect":"")+(h.variant==="lo-optional"?" opt":"");
+    const hasBox = !!(h.w && h.h) || h.kind==="rect";
+    const cls = "hot-btn"+(hasBox?" rect":"")+(h.variant==="lo-optional"?" opt":"");
     const esClean=cleanDesc(h.es||"", h.id||"");
     const title = (h.en||h.id)+(esClean?" — "+esClean:"");
-    const style = isRect
+    const style = hasBox
       ? `left:${x}%;top:${y}%;width:${((h.w||0.08)*100).toFixed(2)}%;height:${((h.h||0.05)*100).toFixed(2)}%`
-      : `left:${x}%;top:${y}%;width:48px;height:48px`;
+      : `left:${x}%;top:${y}%;width:44px;height:44px`;
     return `<button type="button" class="${cls}" style="${style}" data-id="${esc(id)}" data-hot="${esc(h.id)}" title="${esc(title)}"><span class="dot" aria-hidden="true"></span><span class="visually-hidden">${esc(title)}</span></button>`;
   }
 
@@ -878,7 +878,7 @@ window.CGDRAW = (function(){
       const cls = hid ? "off" : "";
       const enH = en ? `<span class="en">${esc(en)}</span>` : "";
       const esH = es ? `<span class="es">${esc(es)}</span>` : "";
-      return `<tr class="${cls}" ${attrs}><td class="tag">${esc(tag)}</td><td>${enH}${esH}</td></tr>`;
+      return `<tr class="${cls}" ${attrs}><td class="tag"><span class="tag-box">${esc(tag)}</span></td><td>${enH}${esH}</td></tr>`;
     }).join("");
     return `<table class="leg-table"><thead><tr><th>N.º</th><th>${esc(head)}</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
